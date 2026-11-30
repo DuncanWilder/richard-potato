@@ -9,8 +9,8 @@ struct KeyShortcut: Equatable, Codable {
     static let meaningfulFlags: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
 
     static let `default` = KeyShortcut(
-        keyCode: 61,
-        modifiers: NSEvent.ModifierFlags.option.rawValue,
+        keyCode: 54,
+        modifiers: NSEvent.ModifierFlags.command.rawValue,
         isModifierOnly: true
     )
 

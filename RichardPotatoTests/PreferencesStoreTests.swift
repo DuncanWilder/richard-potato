@@ -13,6 +13,26 @@ struct PreferencesStoreTests {
         try body(directory.appendingPathComponent("settings.json"))
     }
 
+    @Test("Fresh settings use Right Command for dictation")
+    @MainActor func firstLaunchShortcut() throws {
+        try withFile { url in
+            let store = PreferencesStore(fileURL: url, legacyDomains: [])
+            let shortcut = store.shortcut
+            var gesture = HotkeyGesture()
+            #expect(shortcut.displayName == "Right Command")
+            #expect(
+                gesture.handle(
+                    shortcut: shortcut, type: .flagsChanged, keyCode: 55, flags: .command) == nil)
+            #expect(
+                gesture.handle(
+                    shortcut: shortcut, type: .flagsChanged, keyCode: 54, flags: .command) == .press
+            )
+            #expect(
+                gesture.handle(shortcut: shortcut, type: .flagsChanged, keyCode: 54, flags: [])
+                    == .release)
+        }
+    }
+
     @Test("All preferences survive copying the file to a new location")
     @MainActor func roundTrip() throws {
         try withFile { url in
