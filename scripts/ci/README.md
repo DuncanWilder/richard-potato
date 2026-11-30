@@ -1,7 +1,7 @@
 # Dev-flow checks
 
 Run `python3 scripts/ci/test-checks.py` locally. The standard-library-only scripts
-also run on Ubuntu in `.github/workflows/dev-flow.yml`. PR metadata is read from
+also run in the macOS job in `.github/workflows/ci.yml`. PR metadata is read from
 an event JSON file, never interpolated into shell commands.
 
 - `check-title.py EVENT`: requires type(scope)!: description; scope and ! are
@@ -39,7 +39,7 @@ When copying: copy the template, workflow and this directory. Replace the Swift
 manifest/lockfile portion of check-pins.py for your stack, update protected config
 filenames and skip/suppression syntax in check-guardrails.py, and add fixtures for
 those conventions. Keep action exact-version enforcement. Update the
-build/test/format jobs for the new stack. Remote reusable workflows also require
+build, test, and format steps for the new stack. Remote reusable workflows also require
 exact semver tags; local actions and Docker tags are intentionally rejected by this policy. Configure squash-only
 merges and PR_TITLE/PR_BODY in repository settings separately. Branch protection
 should require the checks; workflow files alone do not configure that setting.
