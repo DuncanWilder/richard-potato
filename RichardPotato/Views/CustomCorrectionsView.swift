@@ -109,25 +109,29 @@ struct CustomCorrectionsView: View {
                 }
             }
 
-            TextField("Type a misheard phrase…", text: $variation, axis: .vertical)
-                .accessibilityLabel("New misheard phrase")
-                .lineLimit(1...3)
-                .disabled(!hasTarget)
-                .focused($focus, equals: .newVariation(group.id))
-                .id(Field.newVariation(group.id))
-                .onKeyPress(.return) {
-                    addVariations(to: group.id)
-                    return .handled
-                }
-                .onChange(of: variation) { _, value in
-                    if value.contains(where: \.isNewline) { addVariations(to: group.id) }
-                }
+            if hasTarget {
+                TextField("Type a misheard phrase…", text: $variation, axis: .vertical)
+                    .accessibilityLabel("New misheard phrase")
+                    .lineLimit(1...3)
+                    .focused($focus, equals: .newVariation(group.id))
+                    .id(Field.newVariation(group.id))
+                    .onKeyPress(.return) {
+                        addVariations(to: group.id)
+                        return .handled
+                    }
+                    .onChange(of: variation) { _, value in
+                        if value.contains(where: \.isNewline) { addVariations(to: group.id) }
+                    }
 
-            HStack {
-                Button("Add variation", systemImage: "plus") { addVariations(to: group.id) }
-                    .disabled(!hasTarget)
-                Spacer()
-                Text("Return adds a line · Paste one phrase per line")
+                HStack {
+                    Button("Add variation", systemImage: "plus") { addVariations(to: group.id) }
+                    Spacer()
+                    Text("Return adds a line · Paste one phrase per line")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Enter the replacement phrase to add variations.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
