@@ -29,10 +29,18 @@ struct RichardPotatoApp: App {
                 Divider()
             }
 
+            MenuBarPreferences(controller: controller)
+
+            Divider()
+
             Button("Settings…") {
                 SettingsWindowController.shared.show(controller: controller)
             }
             .keyboardShortcut(",", modifiers: .command)
+
+            Button("Custom corrections…") {
+                SettingsWindowController.shared.show(controller: controller, page: .corrections)
+            }
 
             Button("Analytics…") {
                 SettingsWindowController.shared.show(controller: controller, page: .analytics)
@@ -54,6 +62,45 @@ struct RichardPotatoApp: App {
         case .ready:
             return MenuBarIcon.potato
         }
+    }
+}
+
+private struct MenuBarPreferences: View {
+    @ObservedObject var controller: AppController
+
+    private var preferences: SettingsBindings { SettingsBindings(controller: controller) }
+
+    var body: some View {
+        Menu("Input device") {
+            Picker("Input device", selection: preferences.microphone) {
+                preferences.microphoneChoices
+            }
+            .pickerStyle(.inline)
+        }
+
+        Menu("Activation") {
+            Picker("Activation", selection: preferences.activation) {
+                ForEach(ActivationMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+        }
+
+        Menu("Insert with") {
+            Picker("Insert with", selection: preferences.insertion) {
+                ForEach(InsertionMethod.allCases) { method in
+                    Text(method.title).tag(method)
+                }
+            }
+            .pickerStyle(.inline)
+        }
+
+        Toggle("Add a space after dictation", isOn: preferences.trailingSpace)
+        if controller.store.insertionMethod == .paste {
+            Toggle("Refine transcript before pasting", isOn: preferences.postProcess)
+        }
+        Toggle("Show dictation bar", isOn: preferences.indicator)
     }
 }
 

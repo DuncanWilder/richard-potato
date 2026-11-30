@@ -8,7 +8,7 @@ struct SettingsView: View {
     @ViewState private var loginItemStatus = SMAppService.mainApp.status
     @ViewState private var loginItemError: String?
 
-    private static let systemDefaultTag = "system-default"
+    private var preferences: SettingsBindings { SettingsBindings(controller: controller) }
 
     var body: some View {
         Form {
@@ -34,32 +34,29 @@ struct SettingsView: View {
                     }
                 }
 
-                Picker("Activation", selection: activationBinding) {
+                Picker("Activation", selection: preferences.activation) {
                     ForEach(ActivationMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
 
-                Picker("Insert with", selection: insertionBinding) {
+                Picker("Insert with", selection: preferences.insertion) {
                     ForEach(InsertionMethod.allCases) { method in
                         Text(method.title).tag(method)
                     }
                 }
 
-                Toggle("Add a space after dictation", isOn: trailingSpaceBinding)
+                Toggle("Add a space after dictation", isOn: preferences.trailingSpace)
 
                 if controller.store.insertionMethod == .paste {
-                    Toggle("Refine transcript before pasting", isOn: postProcessBinding)
+                    Toggle("Refine transcript before pasting", isOn: preferences.postProcess)
                 }
 
-                Picker("Input device", selection: microphoneBinding) {
-                    Text("System default").tag(Self.systemDefaultTag)
-                    ForEach(controller.engine.inputDevices) { device in
-                        Text(device.name).tag(device.uid)
-                    }
+                Picker("Input device", selection: preferences.microphone) {
+                    preferences.microphoneChoices
                 }
 
-                Toggle("Show dictation bar", isOn: indicatorBinding)
+                Toggle("Show dictation bar", isOn: preferences.indicator)
 
                 Button("Reveal settings file in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([controller.store.fileURL])
@@ -121,151 +118,51 @@ struct SettingsView: View {
             }
         )
     }
+}
 
-    private var activationBinding: Binding<ActivationMode> {
+@MainActor
+struct SettingsBindings {
+    let controller: AppController
+
+    var activation: Binding<ActivationMode> { saved(\.activationMode) }
+    var insertion: Binding<InsertionMethod> { saved(\.insertionMethod) }
+    var trailingSpace: Binding<Bool> { saved(\.addSpaceAfterDictation) }
+    var postProcess: Binding<Bool> { saved(\.postProcessTranscript) }
+
+    var microphone: Binding<String?> {
         Binding(
-            get: { controller.store.activationMode },
-            set: { mode in
-                controller.store.activationMode = mode
-                controller.store.save()
-            }
+            get: { controller.store.microphoneUID },
+            set: { controller.selectMicrophone(uid: $0) }
         )
     }
 
-    private var insertionBinding: Binding<InsertionMethod> {
-        Binding(
-            get: { controller.store.insertionMethod },
-            set: { method in
-                controller.store.insertionMethod = method
-                controller.store.save()
-            }
-        )
+    @ViewBuilder
+    var microphoneChoices: some View {
+        Text("System default").tag(nil as String?)
+        ForEach(controller.engine.inputDevices) { device in
+            Text(device.name).tag(Optional(device.uid))
+        }
+        if let uid = controller.store.microphoneUID,
+            !controller.engine.inputDevices.contains(where: { $0.uid == uid })
+        {
+            Text("Disconnected (using system default)").tag(Optional(uid))
+        }
     }
 
-    private var microphoneBinding: Binding<String> {
-        Binding(
-            get: { controller.store.microphoneUID ?? Self.systemDefaultTag },
-            set: { uid in
-                controller.selectMicrophone(uid: uid == Self.systemDefaultTag ? nil : uid)
-            }
-        )
-    }
-
-    private var trailingSpaceBinding: Binding<Bool> {
-        Binding(
-            get: { controller.store.addSpaceAfterDictation },
-            set: { enabled in
-                controller.store.addSpaceAfterDictation = enabled
-                controller.store.save()
-            }
-        )
-    }
-
-    private var postProcessBinding: Binding<Bool> {
-        Binding(
-            get: { controller.store.postProcessTranscript },
-            set: { enabled in
-                controller.store.postProcessTranscript = enabled
-                controller.store.save()
-            }
-        )
-    }
-
-    private var indicatorBinding: Binding<Bool> {
+    var indicator: Binding<Bool> {
         Binding(
             get: { controller.store.showListeningIndicator },
             set: { controller.setListeningIndicatorVisible($0) }
         )
     }
-}
 
-struct CustomCorrectionsView: View {
-    @EnvironmentObject private var controller: AppController
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if !controller.store.corrections.isEmpty {
-                    HStack(spacing: 8) {
-                        Text("Heard phrase")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Color.clear.frame(width: 16, height: 1)
-                        Text("Write as")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Color.clear.frame(width: 22, height: 1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-
-                ForEach(controller.store.corrections) { correction in
-                    HStack(spacing: 8) {
-                        TextField("", text: correctionBinding(correction.id, keyPath: \.heard))
-                            .textFieldStyle(.plain)
-                            .multilineTextAlignment(.leading)
-                            .multilineTextAlignment(strategy: .layoutBased)
-                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
-                            .background(.background, in: RoundedRectangle(cornerRadius: 5))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5).strokeBorder(
-                                    Color(nsColor: .separatorColor))
-                            )
-                            .accessibilityLabel("Heard phrase")
-                        Image(systemName: "arrow.right")
-                            .frame(width: 16)
-                            .foregroundStyle(.secondary)
-                        TextField("", text: correctionBinding(correction.id, keyPath: \.written))
-                            .textFieldStyle(.plain)
-                            .multilineTextAlignment(.leading)
-                            .multilineTextAlignment(strategy: .layoutBased)
-                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
-                            .background(.background, in: RoundedRectangle(cornerRadius: 5))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5).strokeBorder(
-                                    Color(nsColor: .separatorColor))
-                            )
-                            .accessibilityLabel("Write as")
-                        Button {
-                            controller.store.corrections.removeAll { $0.id == correction.id }
-                            controller.store.save()
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .frame(width: 22)
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Remove correction")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                HStack {
-                    Spacer()
-                    Button("Add correction") {
-                        controller.store.corrections.append(TextCorrection(heard: "", written: ""))
-                        controller.store.save()
-                    }
-                }
-            }
-        }
-        .padding(28)
-    }
-
-    private func correctionBinding(_ id: UUID, keyPath: WritableKeyPath<TextCorrection, String>)
-        -> Binding<String>
+    private func saved<Value>(_ keyPath: ReferenceWritableKeyPath<PreferencesStore, Value>)
+        -> Binding<Value>
     {
         Binding(
-            get: {
-                controller.store.corrections.first(where: { $0.id == id })?[keyPath: keyPath] ?? ""
-            },
+            get: { controller.store[keyPath: keyPath] },
             set: { value in
-                guard let index = controller.store.corrections.firstIndex(where: { $0.id == id })
-                else { return }
-                controller.store.corrections[index][keyPath: keyPath] = value
+                controller.store[keyPath: keyPath] = value
                 controller.store.save()
             }
         )
