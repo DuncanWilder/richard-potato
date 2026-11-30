@@ -28,15 +28,11 @@ enum DictationEngineError: LocalizedError {
     }
 }
 
-/// Keeps the microphone, SpeechAnalyzer, and on-device model warm so a hotkey
-/// only flips capture on. Built-in keyboard dictation is not used because it
-/// cold-starts too slowly.
+/// Prepares the speech analyzer and model before the hotkey opens the microphone.
 @MainActor
 final class DictationEngine: ObservableObject {
     @Published private(set) var isReady = false
     @Published private(set) var isCapturing = false
-    /// True whenever the microphone is actually open, which includes the tail
-    /// recorded after the key is released.
     @Published private(set) var isListening = false
     @Published private(set) var status = "Starting…"
     @Published private(set) var displayedText = ""
@@ -55,11 +51,8 @@ final class DictationEngine: ObservableObject {
     private var analysisTask: Task<Void, Never>?
     private var session = CaptureSession()
     private var analysisFormat: AVAudioFormat?
-    private var tailTask: Task<Void, Never>?
     private var locale: Locale = .current
 
-    /// How long the microphone keeps listening after the key is released.
-    private static let tailDuration: Duration = .seconds(1)
     private var microphoneUID: String?
     private let deviceObserver = AudioInputDeviceObserver()
 
@@ -100,10 +93,7 @@ final class DictationEngine: ObservableObject {
     }
 
     func endCapture() async -> String {
-        // Reported early so the UI settles and a new press is never dropped
-        // while the tail of this dictation is still being captured.
         isCapturing = false
-        await recordTail()
         stopAudio()
         await flushPendingResults()
         let text = session.end()
@@ -112,9 +102,8 @@ final class DictationEngine: ObservableObject {
         return text
     }
 
-    /// Drops captured audio and results without a tail or text output.
+    /// Drops captured audio and results.
     func discardCapture() {
-        endTailEarly()
         session = CaptureSession()
         teardown()
         isCapturing = false
@@ -122,42 +111,19 @@ final class DictationEngine: ObservableObject {
         status = isReady ? "Ready" : status
     }
 
-    /// Keeps the microphone open briefly after the key is released, because a
-    /// word still being spoken at that moment would otherwise be cut off.
-    private func recordTail() async {
-        guard engine != nil else { return }
-        let task = Task<Void, Never> {
-            _ = try? await Task.sleep(for: Self.tailDuration)
-        }
-        tailTask = task
-        await task.value
-        tailTask = nil
-    }
-
-    /// Abandons the tail when the user starts another dictation straight away.
-    func endTailEarly() {
-        tailTask?.cancel()
-    }
-
-    /// Releasing the key does not mean the recogniser is finished: audio that
-    /// was already captured is still being analysed. Finalising flushes those
-    /// results into the session that produced them, so they are neither lost
-    /// nor replayed at the start of the next dictation.
     private func flushPendingResults() async {
         guard let analyzer else { return }
         let started = CFAbsoluteTimeGetCurrent()
         let before = session.displayedText.count
 
+        inputContinuation?.finish()
         do {
-            try await analyzer.finalize(through: nil)
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
         } catch {
             Log.dictation.error("Finalize failed: \(error.localizedDescription, privacy: .public)")
+            await analyzer.cancelAndFinishNow()
         }
-
-        // Let the results task deliver whatever finalizing emitted.
-        for _ in 0..<4 {
-            await Task.yield()
-        }
+        await resultTask?.value
 
         let elapsed = (CFAbsoluteTimeGetCurrent() - started) * 1000
         let gained = session.displayedText.count - before
@@ -320,8 +286,6 @@ final class DictationEngine: ObservableObject {
         )
         try await analyzer.prepareToAnalyze(in: analysisFormat)
 
-        // The analyzer consumes this stream for the app's lifetime; it simply
-        // receives no buffers while the microphone is closed.
         let (stream, continuation) = AsyncStream.makeStream(
             of: AnalyzerInput.self,
             bufferingPolicy: .bufferingNewest(8)
@@ -341,6 +305,7 @@ final class DictationEngine: ObservableObject {
                 self?.lastError = error.localizedDescription
                 self?.status = error.localizedDescription
                 self?.isReady = false
+                await analyzer.cancelAndFinishNow()
             }
         }
 

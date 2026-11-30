@@ -20,8 +20,6 @@ final class LiveTextStream {
         self.typeText = typeText
         self.deleteText = deleteText
     }
-    /// True between `begin()` and `finish(with:)`, including the tail recorded
-    /// after the key is released.
     private(set) var isActive = false
 
     func begin() {

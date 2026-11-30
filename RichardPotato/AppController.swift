@@ -37,6 +37,7 @@ final class AppController: ObservableObject {
         let guardDeadline = ProcessInfo.processInfo.systemUptime + HotkeyGesture.guardDuration
     }
     private var acceptance: CaptureAcceptance?
+    private var liveAcceptance: CaptureAcceptance?
 
     /// Wall-clock start of the active mic-open capture, for analytics.
     private var captureStartedAt: Date?
@@ -165,10 +166,10 @@ final class AppController: ObservableObject {
         stopOnRelease = false
         captureRequested = false
         acceptance?.discarded = true
-        engine.endTailEarly()
         enqueue { [self] in
             engine.discardCapture()
             live.cancel()
+            liveAcceptance = nil
             captureStartedAt = nil
             await engine.prepareForNextCapture()
             syncListeningIndicator()
@@ -180,13 +181,12 @@ final class AppController: ObservableObject {
         let acceptance = CaptureAcceptance()
         self.acceptance = acceptance
         guardTask?.cancel()
-        // Starting again should not wait out the previous dictation's tail.
-        engine.endTailEarly()
         enqueue { [self] in
             guard !acceptance.discarded, !engine.isCapturing else { return }
             Log.dictation.info("Starting capture (engine ready: \(self.engine.isReady))")
             if store.insertionMethod == .typing {
                 live.begin()
+                liveAcceptance = acceptance
                 if acceptance.guardEnded { live.allowInsertion() }
                 guardTask = Task { [weak self] in
                     let delay = max(
@@ -211,20 +211,15 @@ final class AppController: ObservableObject {
             guard !acceptance.discarded, engine.isCapturing else { return }
             isFinishingDictation = true
             syncListeningIndicator()
+            let endedAt = Date()
             let text = store.correct(await engine.endCapture())
             guard !acceptance.discarded else {
                 isFinishingDictation = false
                 return
             }
-            let endedAt = Date()
-            if let startedAt = captureStartedAt {
-                analytics.record(startedAt: startedAt, endedAt: endedAt, transcript: text)
-                captureStartedAt = nil
-            }
             Log.dictation.info("Stopped capture; \(text.count) characters")
             switch store.insertionMethod {
             case .typing:
-                // Streamed while speaking; this settles the finalised tail.
                 live.finish(with: text, addSpace: store.addSpaceAfterDictation)
             case .paste:
                 if store.postProcessTranscript && !text.isEmpty {
@@ -240,10 +235,14 @@ final class AppController: ObservableObject {
                         using: .paste)
                 }
             }
-            // Still inside the queued work, so the next press waits for it.
-            await engine.prepareForNextCapture()
+            liveAcceptance = nil
             isFinishingDictation = false
             syncListeningIndicator()
+            if let startedAt = captureStartedAt {
+                analytics.record(startedAt: startedAt, endedAt: endedAt, transcript: text)
+                captureStartedAt = nil
+            }
+            await engine.prepareForNextCapture()
         }
     }
 
@@ -277,9 +276,8 @@ final class AppController: ObservableObject {
     }
 
     private func streamTranscript() {
-        // Keyed to the live stream rather than `isCapturing` so words spoken
-        // into the tail keep appearing after the key is released.
-        guard acceptance?.discarded == false,
+        // Final results can arrive after the microphone closes.
+        guard liveAcceptance?.discarded == false,
             store.insertionMethod == .typing, live.isActive
         else { return }
         live.update(to: store.correct(engine.displayedText))

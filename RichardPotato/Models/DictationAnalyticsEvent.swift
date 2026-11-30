@@ -4,7 +4,7 @@ import Foundation
 struct DictationAnalyticsEvent: Codable, Equatable, Identifiable {
     var id: UUID
     var startedAt: Date
-    /// Wall-clock mic-open time, including the post-release tail.
+    /// Wall-clock capture duration.
     var durationSeconds: Double
     var wordCount: Int
     /// Always true today; reserved if we later ignore aborted starts.

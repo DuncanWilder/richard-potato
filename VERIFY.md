@@ -55,7 +55,7 @@ Never use speech playback, tones, or speaker output to supply test speech.
    document and put the cursor in it. Wait for the app to be ready.
 2. In hold mode, hold the configured shortcut while the person says a known
    phrase. Release it. Check the listening bar, the end of capture, and the
-   inserted text. Allow for the one-second capture tail.
+   inserted text. Check that the microphone stops at release.
 3. In toggle mode, press the shortcut to start, speak a different phrase, then
    press it to stop. Check that the second result has no words from the first.
 4. Check both text output methods in the test document. Check Analytics for the
