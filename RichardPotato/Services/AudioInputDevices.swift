@@ -85,7 +85,9 @@ enum AudioInputDevices {
     /// Points the engine's input node at a specific device. The engine must be
     /// stopped, because AUHAL rejects device changes while running.
     static func apply(uid: String?, to engine: AVAudioEngine) {
-        guard let uid, let deviceID = deviceID(forUID: uid) else { return }
+        guard let uid, uid != defaultInputUID(), let deviceID = deviceID(forUID: uid) else {
+            return
+        }
         guard let unit = engine.inputNode.audioUnit else { return }
         var id = deviceID
         AudioUnitSetProperty(
