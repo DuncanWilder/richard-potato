@@ -4,25 +4,49 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, edited, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
-  build:
-    name: Build (release)
-    if: github.event_name == 'pull_request'
+  checks:
+    name: Checks (macOS)
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Script fixture tests
+        run: python3 scripts/ci/test-checks.py
+      - name: Exact dependency pins
+        run: python3 scripts/ci/check-pins.py .
+      - name: Conventional PR title
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/ci/check-title.py "$GITHUB_EVENT_PATH"
+      - name: Required verification
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/ci/check-verification.py "$GITHUB_EVENT_PATH"
+      - name: PR evidence images
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/ci/check-images.py "$GITHUB_EVENT_PATH"
+      - name: Performance measurements
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/ci/check-perf.py "$GITHUB_EVENT_PATH"
+      - name: Check Swift formatting
+        run: ./scripts/format.sh
       - name: Compile app
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           source scripts/toolchain.sh
           xcrun swift build --sdk "$SDKROOT" --configuration release
       - name: Check metadata and shell scripts
+        if: github.event_name == 'pull_request'
         run: |
           plutil -lint Resources/Info.plist
           for script in scripts/*.sh; do
@@ -31,45 +55,27 @@ jobs:
               *) bash -n "$script" ;;
             esac
           done
-
-  test:
-    name: Test
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4.4.0
       - name: Run Swift Testing suite
         run: ./scripts/test.sh --configuration release
-
-  format:
-    name: Check formatting
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4.4.0
-      - name: Check Swift formatting
-        run: ./scripts/format.sh
-
-  release-smoke:
-    name: Release script smoke test
-    if: github.event_name == 'pull_request'
-    runs-on: macos-26
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Check out full release history
-        uses: actions/checkout@v4.4.0
-        with:
-          fetch-depth: 0
       - name: Test release planning fixtures
+        if: github.event_name == 'pull_request'
         run: python3 scripts/test-release-plan.py
       - name: Test release clean-tree regression
+        if: github.event_name == 'pull_request'
         run: python3 scripts/test-release-clean-tree.py
       - name: Exercise publish planning with system Bash
+        if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: /bin/bash scripts/github-release.sh --plan-only
       - name: Build, sign and zip with system Bash
+        if: github.event_name == 'pull_request'
         run: /bin/bash scripts/github-release.sh --dry-run
+      - name: Diff guardrails
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --no-ext-diff --unified=0 "$BASE_SHA...$HEAD_SHA" > /tmp/pr.diff
+          python3 scripts/ci/check-guardrails.py /tmp/pr.diff
